@@ -21,7 +21,11 @@ const roles = [
     name: "Organization Admin",
     description: "Full administrative access to the organization.",
   },
-  {
+{
+  name: "platform_admin",
+  description: "LMS platform administrator with platform-wide management authority.",
+},  
+{
     name: "Content Creator",
     description: "Creates and manages content drafts.",
   },
@@ -37,6 +41,10 @@ const roles = [
     name: "Social Media Manager",
     description: "Publishes approved content to social channels.",
   },
+  {
+    name: "Organization Manager",
+    description: "Manages delegated Actor and production workflows, with explicitly scoped contract-signing authority.",
+  },
 ];
 
 const permissions = [
@@ -46,7 +54,13 @@ const permissions = [
     resource: "organization",
     action: "read",
   },
-  {
+{
+  name: "platform:manage",
+  description: "Manage platform organisations, workspaces and administration.",
+  resource: "platform",
+  action: "manage",
+},  
+{
     name: "organization.update",
     description: "Update organization information.",
     resource: "organization",
@@ -101,15 +115,162 @@ const permissions = [
     action: "approve",
   },
   {
+    name: "production.approve",
+    description: "Approve approved content for production handoff.",
+    resource: "production",
+    action: "approve",
+  },
+  {
+    name: "news.sources.manage",
+    description: "Manage authorised Live News sources and ingestion.",
+    resource: "news.sources",
+    action: "manage",
+  },
+  {
     name: "content.publish",
     description: "Publish approved content.",
     resource: "content",
     action: "publish",
   },
-];
+  {
+    name: "library.create",
+    description: "Create and upload reusable project library items.",
+    resource: "library",
+    action: "create",
+  },
+  {
+    name: "library.read",
+    description: "View and retrieve project library items.",
+    resource: "library",
+    action: "read",
+  },
+  {
+    name: "library.manage",
+    description: "Manage project library items and versions.",
+    resource: "library",
+    action: "manage",
+  },
+  {
+    name: "actors.create",
+    description: "Create actor profiles and add actor media.",
+    resource: "actors",
+    action: "create",
+  },
+  {
+    name: "actors.read",
+    description: "View actor profiles and authorised media.",
+    resource: "actors",
+    action: "read",
+  },
+  {
+    name: "actors.manage",
+    description: "Manage actor consent, permissions and actor records.",
+    resource: "actors",
+    action: "manage",
+  },
+  {
+    name: "actors.consent.manage",
+    description: "Create and revoke Actor consent records.",
+    resource: "actors.consent",
+    action: "manage",
+  },
+  {
+    name: "vault.actor.documents.read",
+    description: "Read authorised Actor contracts and consent documents in the Vault.",
+    resource: "vault.actor.documents",
+    action: "read",
+  },
+  {
+    name: "vault.actor.documents.share.readonly",
+    description: "Send authorised Actor Vault documents as read-only copies without modifying originals.",
+    resource: "vault.actor.documents",
+    action: "share_readonly",
+  },
+  {
+    name: "signing.envelopes.read",
+    description: "Read organisation-scoped signing envelope and workflow status records.",
+    resource: "signing.envelopes",
+    action: "read",
+  },
+  {
+    name: "signing.envelopes.create",
+    description: "Create organisation-scoped signing envelopes.",
+    resource: "signing.envelopes",
+    action: "create",
+  },
+  {
+    name: "signing.email.manage",
+    description: "Configure and verify organisation signing email accounts.",
+    resource: "signing.email",
+    action: "manage",
+  },
+  {
+    name: "signing.documents.distribute",
+    description: "Distribute completed signed agreements to recorded signatories.",
+    resource: "signing.documents",
+    action: "distribute",
+  },
+  {
+    name: "documents.governance.read",
+    description: "Read organisation-scoped document governance workflows and audit history.",
+    resource: "documents.governance",
+    action: "read",
+  },
+  {
+    name: "documents.governance.create",
+    description: "Create document governance workflows and submit documents for approval.",
+    resource: "documents.governance",
+    action: "create",
+  },
+  {
+    name: "documents.governance.approve",
+    description: "Approve and sign, or reject, assigned document governance stages.",
+    resource: "documents.governance",
+    action: "approve",
+  },
+  {
+    name: "documents.governance.manage",
+    description: "Configure organisation document governance profiles and approval stages.",
+    resource: "documents.governance",
+    action: "manage",
+  },
+  {
+    name: "actors.contracts.sign",
+    description: "Sign Actor contracts only where authority has been explicitly delegated.",
+    resource: "actors",
+    action: "contracts.sign",
+  },
+  {
+    name: "commercial.read",
+    description: "View commercial advertising campaigns and their review status.",
+    resource: "commercial",
+    action: "read",
+  },
+  {
+    name: "commercial.create",
+    description: "Submit commercial advertising campaigns for review.",
+    resource: "commercial",
+    action: "create",
+  },
+  {
+    name: "commercial.review",
+    description: "Review commercial advertising policy compliance.",
+    resource: "commercial",
+    action: "review",
+  },
+  {
+    name: "commercial.approve",
+    description: "Approve or reject policy-cleared commercial campaigns.",
+    resource: "commercial",
+    action: "approve",
+  },];
 
 const rolePermissions: Record<string, string[]> = {
   "Organization Admin": [
+    "commercial.read",
+    "commercial.create",
+    "commercial.review",
+    "commercial.approve",
     "organization.read",
     "organization.update",
     "organization.users.manage",
@@ -121,26 +282,92 @@ const rolePermissions: Record<string, string[]> = {
     "content.review",
     "content.approve",
     "content.publish",
-  ],
+    "news.sources.manage",
+    "library.create",
+    "library.read",
+    "library.manage",
+    "signing.email.manage",
+    "signing.envelopes.read",
+    "actors.create",
+    "actors.read",
+    "actors.manage",
+    "actors.consent.manage",
+    "actors.contracts.sign",
+    "signing.envelopes.create",
+    "signing.documents.distribute",
+    "documents.governance.read",
+    "documents.governance.create",
+    "documents.governance.approve",
+    "documents.governance.manage",
+    "vault.actor.documents.read",
+    "vault.actor.documents.share.readonly",
+    "production.approve",
+      ],
+  platform_admin: ["platform:manage"],
 
   "Content Creator": [
+    "commercial.read",
+    "commercial.create",
     "content.create",
     "content.read",
+    "news.sources.manage",
+    "library.create",
+    "library.read",
+    "actors.create",
+    "actors.read",
+    "documents.governance.read",
+    "documents.governance.create",
   ],
 
   Reviewer: [
+    "commercial.read",
+    "commercial.review",
     "content.read",
     "content.review",
+    "news.sources.manage",
+    "library.read",
+    "actors.read",
+    "documents.governance.read",
+    "documents.governance.approve",
   ],
 
   Approver: [
+    "commercial.read",
+    "commercial.approve",
     "content.read",
     "content.approve",
+    "news.sources.manage",
+    "library.read",
+    "actors.read",
+    "production.approve",
+    "documents.governance.read",
+    "documents.governance.approve",
   ],
 
   "Social Media Manager": [
+    "commercial.read",
+    "actors.read",
+    "actors.manage",
     "content.read",
     "content.publish",
+    "library.read",
+    "vault.actor.documents.read",
+    "vault.actor.documents.share.readonly",
+    "production.approve",
+    "documents.governance.read",
+  ],
+
+  "Organization Manager": [
+    "actors.read",
+    "actors.manage",
+    "actors.consent.manage",
+    "actors.contracts.sign",
+    "library.read",
+    "vault.actor.documents.read",
+    "vault.actor.documents.share.readonly",
+    "production.approve",
+    "documents.governance.read",
+    "documents.governance.approve",
   ],
 };
 
@@ -162,7 +389,7 @@ async function main() {
     });
   }
 
-  console.log(`✓ ${permissions.length} permissions ready`);
+  console.log(`Ã¢Å“â€œ ${permissions.length} permissions ready`);
 
   // Create/update roles
   for (const role of roles) {
@@ -177,7 +404,7 @@ async function main() {
     });
   }
 
-  console.log(`✓ ${roles.length} roles ready`);
+  console.log(`Ã¢Å“â€œ ${roles.length} roles ready`);
 
   // Connect roles to permissions
   for (const [roleName, permissionNames] of Object.entries(rolePermissions)) {
@@ -218,7 +445,7 @@ async function main() {
     }
   }
 
-  console.log("✓ Role-permission mappings ready");
+  console.log("Ã¢Å“â€œ Role-permission mappings ready");
   console.log("DiraFlow RBAC seed completed successfully.");
 }
 
@@ -230,3 +457,8 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
+
+
+
+
+

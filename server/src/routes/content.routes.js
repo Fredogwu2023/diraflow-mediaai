@@ -1,5 +1,4 @@
 import express from "express";
-import { prisma } from "../lib/prisma.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requirePermission } from "../middleware/authorization.middleware.js";
 
@@ -14,6 +13,7 @@ import {
   approveContent,
   publishContent,
 } from "../services/content.service.js";
+import { syncContentMediaAttachments } from "../services/content-media-attachment.service.js";
 
 const router = express.Router();
 
@@ -32,48 +32,13 @@ const allowedTypes = [
 |--------------------------------------------------------------------------
 */
 
-async function getUserContext(userId) {
-  const membership = await prisma.organizationMember.findFirst({
-    where: {
-      userId,
-      organization: {
-        isActive: true,
-      },
-    },
-    include: {
-      organization: true,
-    },
-  });
-
-  if (!membership) {
-    throw new Error(
-      "User does not belong to an active organization"
-    );
+function getUserContext(req) {
+  if (!req.organizationId || !req.workspaceId) {
+    throw new Error("Validated organisation and workspace context is missing.");
   }
-
-  const workspaceMembership =
-    await prisma.workspaceMember.findFirst({
-      where: {
-        userId,
-        workspace: {
-          organizationId: membership.organizationId,
-          isActive: true,
-        },
-      },
-      include: {
-        workspace: true,
-      },
-    });
-
-  if (!workspaceMembership) {
-    throw new Error(
-      "User does not belong to an active workspace"
-    );
-  }
-
   return {
-    organizationId: membership.organizationId,
-    workspaceId: workspaceMembership.workspaceId,
+    organizationId: req.organizationId,
+    workspaceId: req.workspaceId,
   };
 }
 
@@ -84,7 +49,7 @@ async function getUserContext(userId) {
 */
 
 async function getScopedContent(req) {
-  const context = await getUserContext(req.user.id);
+  const context = getUserContext(req);
 
   const content = await getContentById(
     context.organizationId,
@@ -138,9 +103,7 @@ router.post(
         });
       }
 
-      const context = await getUserContext(
-        req.user.id
-      );
+      const context = getUserContext(req);
 
       const content = await createContent({
         organizationId: context.organizationId,
@@ -190,9 +153,7 @@ router.get(
   requirePermission("content.read"),
   async (req, res) => {
     try {
-      const context = await getUserContext(
-        req.user.id
-      );
+      const context = getUserContext(req);
 
       const content = await listContent(
         context.organizationId,
@@ -362,6 +323,65 @@ router.put(
         message:
           error.message ||
           "Failed to update content",
+      });
+    }
+  }
+);
+
+router.put(
+  "/:id/media-attachments",
+  authenticateToken,
+  requirePermission("content.create"),
+  async (req, res) => {
+    try {
+      const { context, content } = await getScopedContent(req);
+      if (!content) {
+        return res.status(404).json({
+          success: false,
+          message: "Content not found in this workspace.",
+        });
+      }
+
+      const {
+        visualAssetIds,
+        recordedVoiceAssetId = null,
+        advertisementAssetIds,
+      } = req.body ?? {};
+      const mediaAttachments = await syncContentMediaAttachments({
+        contentId: content.id,
+        ...context,
+        visualAssetIds,
+        recordedVoiceAssetId,
+        advertisementAssetIds,
+      });
+
+      const updated = await getContentById(
+        context.organizationId,
+        context.workspaceId,
+        content.id
+      );
+
+      return res.json({
+        success: true,
+        message: "Draft media attachments saved.",
+        data: updated,
+        mediaAttachments: mediaAttachments.map((attachment) => ({
+          ...attachment,
+          assetSizeBytes: attachment.assetSizeBytes?.toString() ?? null,
+        })),
+      });
+    } catch (error) {
+      if (Number.isInteger(error.statusCode)) {
+        return res.status(error.statusCode).json({
+          success: false,
+          message: error.message,
+        });
+      }
+
+      console.error("Save content media attachments error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Could not save draft media attachments.",
       });
     }
   }
@@ -641,7 +661,14 @@ router.post(
         error
       );
 
-      return res.status(500).json({
+      const statusCode =
+        Number.isInteger(error.statusCode) &&
+        error.statusCode >= 400 &&
+        error.statusCode < 500
+          ? error.statusCode
+          : 500;
+
+      return res.status(statusCode).json({
         success: false,
         message:
           error.message ||

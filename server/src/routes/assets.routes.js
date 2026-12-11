@@ -2,9 +2,10 @@ import express from "express";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
 import multer from "multer";
 import { prisma } from "../lib/prisma.js";
+import { findDuplicateDocument, getDocumentTitle } from "../services/document-title.service.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requirePermission } from "../middleware/authorization.middleware.js";
 import {
@@ -12,14 +13,16 @@ import {
   createDownloadUrl,
   deleteStoredObject,
   verifyStoredObject,
+  uploadStoredBuffer,
+  downloadStoredObjectToFile,
 } from "../services/storage.service.js";
+import { setMediaAssetAdvertisement } from "../services/media-asset.service.js";
+import { inspectStoredRecordedVoiceAsset } from "../services/content-media-attachment.service.js";
 
 const router = express.Router();
 
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const LOCAL_STORAGE_ROOT = path.join(PROJECT_ROOT, "storage", "media-assets");
 const isLocalStorage = () =>
-  process.env.MEDIA_STORAGE_MODE?.trim().toLowerCase() === "local";
+  (process.env.MEDIA_STORAGE_MODE?.trim().toLowerCase() || "s3") === "local";
 
 const MAX_SIZE_BYTES = 100 * 1024 * 1024;
 const ALLOWED_TYPES = new Set([
@@ -40,6 +43,7 @@ const ALLOWED_TYPES = new Set([
 const localUploadParser = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_SIZE_BYTES },
+  defParamCharset: "utf8",
   fileFilter(_req, file, callback) {
     if (!ALLOWED_TYPES.has(file.mimetype)) {
       return callback(new Error("This file type is not supported."));
@@ -48,45 +52,15 @@ const localUploadParser = multer({
   },
 });
 
-function localFilePath(assetId) {
-  if (typeof assetId !== "string" || !/^[a-zA-Z0-9_-]+$/.test(assetId)) {
-    throw new Error("Invalid asset identifier.");
-  }
-  return path.join(LOCAL_STORAGE_ROOT, assetId);
-}
 
-async function getUserContext(userId) {
-  const membership = await prisma.organizationMember.findFirst({
-    where: {
-      userId,
-      organization: { isActive: true },
-    },
-    include: { organization: true },
-  });
+function getUserContext(req) {
+  const { organizationId, workspaceId } = req;
 
-  if (!membership) {
-    throw new Error("User does not belong to an active organization");
+  if (!organizationId || !workspaceId) {
+    throw new Error("Validated organisation and workspace context is missing.");
   }
 
-  const workspaceMembership = await prisma.workspaceMember.findFirst({
-    where: {
-      userId,
-      workspace: {
-        organizationId: membership.organizationId,
-        isActive: true,
-      },
-    },
-    include: { workspace: true },
-  });
-
-  if (!workspaceMembership) {
-    throw new Error("User does not belong to an active workspace");
-  }
-
-  return {
-    organizationId: membership.organizationId,
-    workspaceId: workspaceMembership.workspaceId,
-  };
+  return { organizationId, workspaceId };
 }
 
 function publicAsset(asset) {
@@ -97,8 +71,98 @@ function publicAsset(asset) {
     mimeType: asset.mimeType,
     sizeBytes: asset.sizeBytes.toString(),
     status: asset.status,
+    isAdvertisement: asset.isAdvertisement === true,
+    contentStatus: asset.content?.status ?? null,
+    contentTitle: asset.content?.title ?? null,
     createdAt: asset.createdAt,
     updatedAt: asset.updatedAt,
+  };
+}
+
+export function buildAssetListWhere(
+  context,
+  { search = "", videoOnly = false, eligibleForAdvertisement = false } = {},
+) {
+  const filters = [];
+  const normalizedSearch = search.trim();
+
+  if (normalizedSearch) {
+    filters.push({
+      OR: [
+        {
+          originalFilename: {
+            contains: normalizedSearch,
+            mode: "insensitive",
+          },
+        },
+        {
+          content: {
+            is: {
+              title: {
+                contains: normalizedSearch,
+                mode: "insensitive",
+              },
+            },
+          },
+        },
+      ],
+    });
+  }
+
+  if (videoOnly || eligibleForAdvertisement) {
+    filters.push({ mimeType: { startsWith: "video/" } });
+  }
+
+  if (eligibleForAdvertisement) {
+    filters.push({ status: "AVAILABLE" });
+    filters.push({
+      content: {
+        is: {
+          organizationId: context.organizationId,
+          workspaceId: context.workspaceId,
+          status: "APPROVED",
+        },
+      },
+    });
+  }
+
+  return {
+    ...context,
+    ...(filters.length ? { AND: filters } : {}),
+  };
+}
+
+export function createAdvertisementClassificationHandler({
+  prismaClient = prisma,
+} = {}) {
+  return async (req, res) => {
+    if (typeof req.body?.isAdvertisement !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        message: "isAdvertisement must be a boolean.",
+      });
+    }
+
+    try {
+      const context = getUserContext(req);
+      const asset = await setMediaAssetAdvertisement({
+        assetId: req.params.id,
+        isAdvertisement: req.body.isAdvertisement,
+        ...context,
+        prismaClient,
+      });
+
+      return res.json({ success: true, asset: publicAsset(asset) });
+    } catch (error) {
+      if (Number.isInteger(error.statusCode)) {
+        return res.status(error.statusCode).json({
+          success: false,
+          message: error.message,
+        });
+      }
+
+      return handleError(res, error, "advertisement classification");
+    }
   };
 }
 
@@ -138,7 +202,7 @@ router.post(
     let asset;
 
     try {
-      const context = await getUserContext(req.user.id);
+      const context = await getUserContext(req);
       const originalFilename = safeFilename(req.body?.originalFilename);
       const { mimeType, sizeBytes, contentId } = req.body ?? {};
       const size = Number(sizeBytes);
@@ -178,6 +242,19 @@ router.post(
           return res.status(404).json({
             success: false,
             message: "Content was not found in this workspace.",
+          });
+        }
+      }
+
+      if (mimeType === "application/pdf" || mimeType === "text/plain") {
+        const title = getDocumentTitle(originalFilename);
+        const duplicate = await findDuplicateDocument({ prisma, scope: context, title, originalFilename });
+        if (duplicate) {
+          return res.status(409).json({
+            success: false,
+            code: "DUPLICATE_DOCUMENT",
+            message: "A document with this title already exists in " + duplicate.location + ": " + duplicate.title + ".", 
+            duplicate,
           });
         }
       }
@@ -248,8 +325,8 @@ router.post(
   requirePermission("content.create"),
   localUploadParser.single("file"),
   async (req, res) => {
-    let targetPath;
-    let fileWritten = false;
+    let objectStored = false;
+    let storedObjectKey;
 
     try {
       if (!isLocalStorage()) {
@@ -267,7 +344,7 @@ router.post(
         });
       }
 
-      const context = await getUserContext(req.user.id);
+      const context = await getUserContext(req);
       const asset = await prisma.mediaAsset.findFirst({
         where: {
           id: req.params.id,
@@ -276,6 +353,8 @@ router.post(
           status: "PENDING_UPLOAD",
         },
       });
+
+      storedObjectKey = asset?.storageKey;
 
       if (!asset) {
         return res.status(404).json({
@@ -297,10 +376,18 @@ router.post(
         });
       }
 
-      targetPath = localFilePath(asset.id);
-      await fs.mkdir(LOCAL_STORAGE_ROOT, { recursive: true });
-      await fs.writeFile(targetPath, file.buffer, { flag: "w" });
-      fileWritten = true;
+      await uploadStoredBuffer({
+        key: asset.storageKey,
+        buffer: file.buffer,
+        contentType: asset.mimeType,
+      });
+      objectStored = true;
+      
+      await verifyStoredObject({
+        key: asset.storageKey,
+        expectedSize: asset.sizeBytes,
+        expectedContentType: asset.mimeType,
+      });
 
       const updated = await prisma.mediaAsset.updateMany({
         where: {
@@ -313,13 +400,15 @@ router.post(
       });
 
       if (updated.count !== 1) {
-        await fs.unlink(targetPath).catch(() => {});
-        fileWritten = false;
+        await deleteStoredObject({ key: asset.storageKey });
+        objectStored = false;
         return res.status(409).json({
           success: false,
           message: "Asset state changed during upload. Refresh the library before retrying.",
         });
       }
+
+      objectStored = false;
 
       const available = await prisma.mediaAsset.findUnique({
         where: { id: asset.id },
@@ -330,8 +419,8 @@ router.post(
         asset: publicAsset(available),
       });
     } catch (error) {
-      if (fileWritten && targetPath) {
-        await fs.unlink(targetPath).catch(() => {});
+      if (objectStored) {
+        await deleteStoredObject({ key: storedObjectKey }).catch(() => {});
       }
       if (error.message?.includes("membership")) {
         return res.status(403).json({
@@ -361,7 +450,7 @@ router.post("/:id/complete",
   requirePermission("content.create"),
   async (req, res) => {
     try {
-      const context = await getUserContext(req.user.id);
+      const context = await getUserContext(req);
       const asset = await prisma.mediaAsset.findFirst({
         where: {
           id: req.params.id,
@@ -370,6 +459,8 @@ router.post("/:id/complete",
           status: "PENDING_UPLOAD",
         },
       });
+
+      storedObjectKey = asset?.storageKey;
 
       if (!asset) {
         return res.status(404).json({
@@ -427,16 +518,52 @@ router.get(
   requirePermission("content.read"),
   async (req, res) => {
     try {
-      const context = await getUserContext(req.user.id);
+      const context = await getUserContext(req);
+      const limit = Number(req.query.limit ?? 100);
+      const offset = Number(req.query.offset ?? 0);
+      const search = typeof req.query.search === "string"
+        ? req.query.search.trim()
+        : "";
+      const videoOnly = req.query.videoOnly === "true";
+      const eligibleForAdvertisement =
+        req.query.eligibleForAdvertisement === "true";
+      if (
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 100 ||
+        !Number.isInteger(offset) ||
+        offset < 0 ||
+        search.length > 120 ||
+        (req.query.videoOnly !== undefined &&
+          !["true", "false"].includes(req.query.videoOnly)) ||
+        (req.query.eligibleForAdvertisement !== undefined &&
+          !["true", "false"].includes(req.query.eligibleForAdvertisement))
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Asset pagination or search filters are invalid.",
+        });
+      }
+
       const assets = await prisma.mediaAsset.findMany({
-        where: context,
+        where: buildAssetListWhere(context, {
+          search,
+          videoOnly,
+          eligibleForAdvertisement,
+        }),
         orderBy: { createdAt: "desc" },
-        take: 100,
+        skip: offset,
+        take: limit + 1,
+        include: { content: { select: { status: true, title: true } } },
       });
+      const hasMore = assets.length > limit;
+      const page = hasMore ? assets.slice(0, limit) : assets;
 
       return res.json({
         success: true,
-        assets: assets.map(publicAsset),
+        assets: page.map(publicAsset),
+        hasMore,
+        nextOffset: hasMore ? offset + page.length : null,
       });
     } catch (error) {
       if (error.message?.includes("membership")) {
@@ -447,6 +574,66 @@ router.get(
       }
 
       return handleError(res, error, "listing");
+    }
+  }
+);
+
+router.patch(
+  "/:id/advertisement",
+  authenticateToken,
+  requirePermission("content.create"),
+  createAdvertisementClassificationHandler()
+);
+
+router.post(
+  "/:id/inspect-recorded-voice",
+  authenticateToken,
+  requirePermission("content.create"),
+  async (req, res) => {
+    try {
+      const context = getUserContext(req);
+      const asset = await prisma.mediaAsset.findFirst({
+        where: {
+          id: req.params.id,
+          ...context,
+          status: "AVAILABLE",
+        },
+        select: {
+          id: true,
+          storageKey: true,
+          originalFilename: true,
+          mimeType: true,
+          sizeBytes: true,
+        },
+      });
+
+      if (!asset) {
+        return res.status(404).json({
+          success: false,
+          message: "Available recorded voice asset was not found in this workspace.",
+        });
+      }
+
+      const inspection = await inspectStoredRecordedVoiceAsset(asset);
+      return res.json({
+        success: true,
+        asset: {
+          id: asset.id,
+          originalFilename: asset.originalFilename,
+          mimeType: asset.mimeType,
+          durationFrames: inspection.durationFrames,
+          durationSeconds: inspection.durationSeconds,
+          sizeBytes: String(inspection.assetSizeBytes),
+        },
+      });
+    } catch (error) {
+      if (Number.isInteger(error.statusCode)) {
+        return res.status(error.statusCode).json({
+          success: false,
+          message: error.message,
+        });
+      }
+      return handleError(res, error, "recorded voice inspection");
     }
   }
 );
@@ -464,7 +651,7 @@ router.get(
         });
       }
 
-      const context = await getUserContext(req.user.id);
+      const context = await getUserContext(req);
       const asset = await prisma.mediaAsset.findFirst({
         where: {
           id: req.params.id,
@@ -480,15 +667,28 @@ router.get(
         });
       }
 
-      const buffer = await fs.readFile(localFilePath(asset.id));
-      res.set({
-        "Content-Type": asset.mimeType,
-        "Content-Length": String(buffer.length),
-        "Content-Disposition": "inline",
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, no-store",
-      });
-      return res.send(buffer);
+      const tempPath = path.join(tmpdir(), `diraflow-asset-${randomUUID()}`);
+
+      try {
+        const downloaded = await downloadStoredObjectToFile({
+          key: asset.storageKey,
+          filePath: tempPath,
+        });
+
+        const buffer = await fs.readFile(downloaded.filePath);
+
+        res.set({
+          "Content-Type": asset.mimeType,
+          "Content-Length": String(buffer.length),
+          "Content-Disposition": "inline",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "private, no-store",
+        });
+
+        return res.send(buffer);
+      } finally {
+        await fs.unlink(tempPath).catch(() => {});
+      }
     } catch (error) {
       if (error.code === "ENOENT") {
         return res.status(404).json({
@@ -512,7 +712,7 @@ router.get("/:id/download-url",
   requirePermission("content.read"),
   async (req, res) => {
     try {
-      const context = await getUserContext(req.user.id);
+      const context = await getUserContext(req);
       const asset = await prisma.mediaAsset.findFirst({
         where: {
           id: req.params.id,
@@ -566,7 +766,7 @@ router.delete(
   requirePermission("content.create"),
   async (req, res) => {
     try {
-      const context = await getUserContext(req.user.id);
+      const context = await getUserContext(req);
       const asset = await prisma.mediaAsset.findFirst({
         where: {
           id: req.params.id,
@@ -584,13 +784,7 @@ router.delete(
       }
 
       if (asset.status === "AVAILABLE") {
-        if (isLocalStorage()) {
-          await fs.unlink(localFilePath(asset.id)).catch((error) => {
-            if (error.code !== "ENOENT") throw error;
-          });
-        } else {
-          await deleteStoredObject({ key: asset.storageKey });
-        }
+        await deleteStoredObject({ key: asset.storageKey });
       }
 
       const updated = await prisma.mediaAsset.updateMany({
@@ -625,3 +819,4 @@ router.delete(
 );
 
 export default router;
+

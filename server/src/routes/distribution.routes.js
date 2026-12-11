@@ -10,42 +10,6 @@ import {
 
 const router = express.Router();
 
-async function getUserContext(userId) {
-  const membership = await prisma.organizationMember.findFirst({
-    where: {
-      userId,
-      organization: { isActive: true },
-    },
-  });
-
-  if (!membership) {
-    const error = new Error("No active organization membership found.");
-    error.statusCode = 403;
-    throw error;
-  }
-
-  const workspaceMembership = await prisma.workspaceMember.findFirst({
-    where: {
-      userId,
-      workspace: {
-        organizationId: membership.organizationId,
-        isActive: true,
-      },
-    },
-  });
-
-  if (!workspaceMembership) {
-    const error = new Error("No active workspace membership found.");
-    error.statusCode = 403;
-    throw error;
-  }
-
-  return {
-    organizationId: membership.organizationId,
-    workspaceId: workspaceMembership.workspaceId,
-  };
-}
-
 function requestMetadata(req) {
   return {
     ipAddress: req.ip || null,
@@ -59,7 +23,7 @@ router.get(
   requirePermission("content.publish"),
   async (req, res) => {
     try {
-      const context = await getUserContext(req.user.id);
+      const context = { organizationId: req.organizationId, workspaceId: req.workspaceId };
       const data = await listDistributionPlans(context);
 
       return res.json({
@@ -83,7 +47,7 @@ router.post(
   requirePermission("content.publish"),
   async (req, res) => {
     try {
-      const context = await getUserContext(req.user.id);
+      const context = { organizationId: req.organizationId, workspaceId: req.workspaceId };
 
       const plan = await createDistributionPlan({
         context,
@@ -120,7 +84,7 @@ router.post(
   requirePermission("content.publish"),
   async (req, res) => {
     try {
-      const context = await getUserContext(req.user.id);
+      const context = { organizationId: req.organizationId, workspaceId: req.workspaceId };
 
       const plan = await cancelDistributionPlan({
         context,

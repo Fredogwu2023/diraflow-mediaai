@@ -48,25 +48,12 @@ enum DistributionDeliveryStatus {
   CANCELLED
 }
 
-model Organization {
-  id          String   @id @default(cuid())
-  name        String
-  slug        String   @unique
-  description String?
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  members           OrganizationMember[]
-  workspaces        Workspace[]
-  auditLogs         AuditLog[]
-  contents          Content[]
-  distributionPlans DistributionPlan[]
-
-  mediaAssets MediaAsset[]
-  voiceUsageEvents VoiceUsageEvent[]
-  creditAccount CreditAccount?
-  creditTransactions CreditTransaction[]
+enum RecordingSessionStatus {
+  ACTIVE
+  INTERRUPTED
+  FINALIZING
+  COMPLETED
+  FAILED
 }
 
 model User {
@@ -80,19 +67,109 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  organizationMemberships OrganizationMember[]
-  workspaceMemberships    WorkspaceMember[]
-  auditLogs               AuditLog[]
-  userRoles               UserRole[]
+  organizationMemberships     OrganizationMember[]
+  sentOrganizationInvitations OrganizationInvitation[] @relation("OrganizationInvitationInviter")
+  workspaceMemberships        WorkspaceMember[]
+  auditLogs                   AuditLog[]
+  userRoles                   UserRole[]
+  platformAdministrator       PlatformAdministrator?
+  passwordResetRequests       PasswordResetRequest[]
 
   createdContents          Content[]          @relation("ContentCreatedBy")
   reviewedContents         Content[]          @relation("ContentReviewedBy")
   approvedContents         Content[]          @relation("ContentApprovedBy")
   createdDistributionPlans DistributionPlan[] @relation("DistributionPlanCreatedBy")
 
-  uploadedMediaAssets MediaAsset[]
-  voiceUsageEvents VoiceUsageEvent[]
-  creditTransactionsCreated CreditTransaction[] @relation("CreditTransactionCreatedBy")
+  uploadedMediaAssets                     MediaAsset[]
+  voiceUsageEvents                        VoiceUsageEvent[]
+  creditTransactionsCreated               CreditTransaction[]             @relation("CreditTransactionCreatedBy")
+  createdVideoProjects                    VideoProject[]
+  requestedVideoRenderJobs                VideoRenderJob[]
+  createdLibraryItems                     LibraryItem[]
+  createdLibraryVersions                  LibraryVersion[]
+  documentProcessingJobs                  DocumentProcessingJob[]
+  createdActors                           Actor[]
+  grantedActorConsents                    ActorConsent[]
+  addedVideoProjectLibraryItems           VideoProjectLibraryItem[]
+  approvedNewsEditions                    NewsEdition[]                   @relation("NewsEditionApprovedBy")
+  rejectedNewsEditions                    NewsEdition[]                   @relation("NewsEditionRejectedBy")
+  recordingSessions                       RecordingSession[]              @relation("RecordingSessionCreatedBy")
+  createdOrganizationEmailAccounts        OrganizationEmailAccount[]      @relation("OrganizationEmailAccountCreatedBy")
+  sentSigningEnvelopes                    SigningEnvelope[]               @relation("SigningEnvelopeSender")
+  signingParticipants                     SigningParticipant[]            @relation("SigningParticipantUser")
+  signingWorkflowEvents                   SigningWorkflowEvent[]          @relation("SigningWorkflowActor")
+  filedSigningRecords                     FilingRecord[]                  @relation("FilingRecordFiledBy")
+  ownedOrganizations                      Organization[]                  @relation("OrganizationBusinessOwner")
+  actorSigningDelegationsReceived         ActorSigningDelegation[]        @relation("ActorSigningDelegationSigner")
+  actorSigningDelegationsGranted          ActorSigningDelegation[]        @relation("ActorSigningDelegationGrantedBy")
+  actorSigningDelegationsRevoked          ActorSigningDelegation[]        @relation("ActorSigningDelegationRevokedBy")
+  organizationSigningAccessGrantsReceived OrganizationSigningAccess[]     @relation("OrganizationSigningAccessUser")
+  organizationSigningAccessGrantsGiven    OrganizationSigningAccess[]     @relation("OrganizationSigningAccessGrantedBy")
+  organizationSigningAccessGrantsRevoked  OrganizationSigningAccess[]     @relation("OrganizationSigningAccessRevokedBy")
+  managedActors                           Actor[]                         @relation("ActorResponsibleManager")
+  createdDocumentGovernanceWorkflows      DocumentGovernanceWorkflow[]    @relation("DocumentGovernanceCreator")
+  createdDocumentGovernanceTemplates      DocumentGovernanceTemplate[]    @relation("DocumentGovernanceTemplateCreator")
+  createdDocumentGovernanceVersions       DocumentGovernanceVersion[]     @relation("DocumentGovernanceVersionCreator")
+  documentGovernanceStagesAssigned        DocumentGovernanceStage[]       @relation("DocumentGovernanceStageAssignee")
+  documentGovernanceActions               DocumentGovernanceAction[]      @relation("DocumentGovernanceActionUser")
+  documentGovernanceEvents                DocumentGovernanceEvent[]       @relation("DocumentGovernanceEventActor")
+  documentGovernanceReturnsReceived       DocumentGovernanceReturn[]      @relation("DocumentGovernanceReturnRecipient")
+  actorSigningIdentityChallenges          ActorSigningIdentityChallenge[]
+}
+
+enum PlatformAdministratorStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+model PlatformAdministrator {
+  id        String                      @id @default(cuid())
+  userId    String                      @unique
+  status    PlatformAdministratorStatus @default(ACTIVE)
+  createdAt DateTime                    @default(now())
+  updatedAt DateTime                    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model Organization {
+  id                  String   @id @default(cuid())
+  name                String
+  slug                String   @unique
+  businessOwnerUserId String?
+  description         String?
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  members           OrganizationMember[]
+  invitations       OrganizationInvitation[]
+  workspaces        Workspace[]
+  userRoles         UserRole[]
+  auditLogs         AuditLog[]
+  contents          Content[]
+  distributionPlans DistributionPlan[]
+
+  mediaAssets                    MediaAsset[]
+  voiceUsageEvents               VoiceUsageEvent[]
+  creditAccount                  CreditAccount?
+  creditTransactions             CreditTransaction[]
+  videoProjects                  VideoProject[]
+  libraryItems                   LibraryItem[]
+  documentProcessingJobs         DocumentProcessingJob[]
+  actors                         Actor[]
+  recordingSessions              RecordingSession[]
+  emailAccounts                  OrganizationEmailAccount[]
+  businessOwner                  User?                           @relation("OrganizationBusinessOwner", fields: [businessOwnerUserId], references: [id], onDelete: SetNull)
+  signingEnvelopes               SigningEnvelope[]
+  actorSigningDelegations        ActorSigningDelegation[]
+  signingAccessGrants            OrganizationSigningAccess[]
+  documentGovernanceWorkflows    DocumentGovernanceWorkflow[]
+  documentGovernanceTemplates    DocumentGovernanceTemplate[]
+  actorSigningIdentityChallenges ActorSigningIdentityChallenge[]
 }
 
 model OrganizationMember {
@@ -117,14 +194,24 @@ model Workspace {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization      Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members           WorkspaceMember[]
+  invitations       OrganizationInvitation[]
+  userRoles         UserRole[]
   auditLogs         AuditLog[]
   contents          Content[]
   distributionPlans DistributionPlan[]
 
-  mediaAssets MediaAsset[]
-  voiceUsageEvents VoiceUsageEvent[]
+  mediaAssets                 MediaAsset[]
+  voiceUsageEvents            VoiceUsageEvent[]
+  videoProjects               VideoProject[]
+  libraryItems                LibraryItem[]
+  documentProcessingJobs      DocumentProcessingJob[]
+  actors                      Actor[]
+  recordingSessions           RecordingSession[]
+  signingEnvelopes            SigningEnvelope[]
+  actorSigningDelegations     ActorSigningDelegation[]
+  documentGovernanceWorkflows DocumentGovernanceWorkflow[]
 
   @@unique([organizationId, slug])
 }
@@ -141,6 +228,34 @@ model WorkspaceMember {
   @@unique([workspaceId, userId])
 }
 
+model OrganizationInvitation {
+  id             String    @id @default(cuid())
+  organizationId String
+  workspaceId    String?
+  invitedById    String?
+  roleId         String
+  email          String
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace?   @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  invitedBy    User?        @relation("OrganizationInvitationInviter", fields: [invitedById], references: [id], onDelete: SetNull)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, email, createdAt])
+  @@index([workspaceId])
+  @@index([invitedById])
+  @@index([roleId])
+  @@index([expiresAt])
+  @@index([acceptedAt])
+  @@index([revokedAt])
+}
+
 model Role {
   id          String   @id @default(cuid())
   name        String   @unique
@@ -148,8 +263,10 @@ model Role {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  permissions RolePermission[]
-  userRoles   UserRole[]
+  permissions                      RolePermission[]
+  userRoles                        UserRole[]
+  organizationInvitations          OrganizationInvitation[]
+  documentGovernanceTemplateStages DocumentGovernanceTemplateStage[] @relation("DocumentGovernanceTemplateStageRole")
 }
 
 model Permission {
@@ -175,17 +292,23 @@ model RolePermission {
 }
 
 model UserRole {
-  id          String   @id @default(cuid())
-  userId      String
-  roleId      String
-  workspaceId String?
-  createdAt   DateTime @default(now())
+  id             String  @id @default(cuid())
+  userId         String
+  roleId         String
+  organizationId String?
+  workspaceId    String?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  isOrganizationAdmin Boolean  @default(false)
+  createdAt           DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role          @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([roleId])
+  @@index([organizationId])
   @@index([workspaceId])
 }
 
@@ -221,7 +344,9 @@ model Content {
 
   distributionPlans DistributionPlan[]
 
-  mediaAssets MediaAsset[]
+  mediaAssets      MediaAsset[]
+  mediaAttachments ContentMediaAttachment[]
+  newsEdition      NewsEdition?             @relation("NewsEditionContent")
 
   @@index([organizationId])
   @@index([workspaceId])
@@ -330,6 +455,12 @@ enum MediaAssetStatus {
   DELETED
 }
 
+enum ContentMediaAttachmentRole {
+  VISUAL
+  RECORDED_VOICE
+  ADVERTISEMENT
+}
+
 model MediaAsset {
   id             String  @id @default(cuid())
   organizationId String
@@ -342,20 +473,53 @@ model MediaAsset {
   mimeType         String
   sizeBytes        BigInt
   status           MediaAssetStatus @default(PENDING_UPLOAD)
+  isAdvertisement  Boolean          @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  content      Content?     @relation(fields: [contentId], references: [id], onDelete: SetNull)
-  uploadedBy   User         @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace          Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  content            Content?                 @relation(fields: [contentId], references: [id], onDelete: SetNull)
+  contentAttachments ContentMediaAttachment[]
+  uploadedBy         User                     @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  videoRenderJob     VideoRenderJob?          @relation("VideoRenderOutput")
+  libraryVersions    LibraryVersion[]
+  documentSourceJobs DocumentProcessingJob[]  @relation("DocumentJobSource")
+  documentOutputJobs DocumentProcessingJob[]  @relation("DocumentJobOutput")
+  actorAssets        ActorAsset[]
+  actorConsents      ActorConsent[]
+  newsBulletins      NewsEdition[]            @relation("NewsEditionBulletinMedia")
 
   @@index([organizationId, workspaceId])
   @@index([contentId])
   @@index([uploadedById])
   @@index([status, createdAt])
 }
+
+model ContentMediaAttachment {
+  id              String                     @id @default(cuid())
+  contentId       String
+  mediaAssetId    String
+  role            ContentMediaAttachmentRole
+  slot            String?
+  sortOrder       Int                        @default(0)
+  durationFrames  Int?
+  durationSeconds Float?
+  assetSizeBytes  BigInt?
+  assetSha256     String?
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+
+  content    Content    @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  mediaAsset MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+
+  @@unique([contentId, mediaAssetId])
+  @@unique([contentId, role, slot])
+  @@index([mediaAssetId])
+  @@index([contentId, role, sortOrder])
+}
+
 model VoiceUsageEvent {
   id             String           @id @default(cuid())
   organizationId String
@@ -433,4 +597,1543 @@ model CreditTransaction {
   @@index([createdByUserId, createdAt])
   @@index([type, createdAt])
   @@index([referenceType, referenceId])
+}
+
+enum VideoProjectStatus {
+  DRAFT
+  READY
+  RENDERING
+  COMPLETED
+  FAILED
+  ARCHIVED
+}
+
+enum VideoRenderJobStatus {
+  QUEUED
+  CLAIMED
+  RENDERING
+  ASSEMBLING
+  UPLOADING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum VideoRenderSegmentStatus {
+  PENDING
+  RENDERING
+  COMPLETED
+  FAILED
+}
+
+model VideoProject {
+  id                       String             @id @default(cuid())
+  organizationId           String
+  workspaceId              String
+  createdById              String
+  title                    String
+  description              String?
+  status                   VideoProjectStatus @default(DRAFT)
+  config                   Json
+  programmeDurationSeconds Int
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+
+  organization Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy    User                      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  renderJobs   VideoRenderJob[]
+  libraryItems VideoProjectLibraryItem[]
+  newsEdition  NewsEdition?              @relation("NewsEditionVideoProject")
+
+  @@index([organizationId, workspaceId, createdAt])
+  @@index([createdById])
+  @@index([status])
+}
+
+model VideoRenderJob {
+  id                        String               @id @default(cuid())
+  projectId                 String
+  requestedById             String
+  status                    VideoRenderJobStatus @default(QUEUED)
+  programmeDurationSeconds  Int
+  commercialDurationSeconds Float                @default(0)
+  finalDurationSeconds      Float
+  totalSegments             Int
+  completedSegments         Int                  @default(0)
+  attemptCount              Int                  @default(0)
+  maxAttempts               Int                  @default(3)
+  leaseOwner                String?
+  leaseExpiresAt            DateTime?
+  heartbeatAt               DateTime?
+  outputStorageKey          String?              @unique
+  outputSizeBytes           BigInt?
+  outputSha256              String?
+  outputMediaAssetId        String?              @unique
+  errorCode                 String?
+  errorMessage              String?
+  createdAt                 DateTime             @default(now())
+  startedAt                 DateTime?
+  completedAt               DateTime?
+  updatedAt                 DateTime             @updatedAt
+
+  project          VideoProject         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requestedBy      User                 @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+  segments         VideoRenderSegment[]
+  outputMediaAsset MediaAsset?          @relation("VideoRenderOutput", fields: [outputMediaAssetId], references: [id], onDelete: SetNull)
+  newsEdition      NewsEdition?         @relation("NewsEditionVideoRenderJob")
+
+  @@index([status, createdAt])
+  @@index([leaseExpiresAt])
+  @@index([projectId, createdAt])
+  @@index([requestedById])
+}
+
+model VideoRenderSegment {
+  id               String                   @id @default(cuid())
+  renderJobId      String
+  sequence         Int
+  startFrame       Int
+  endFrame         Int
+  durationFrames   Int
+  status           VideoRenderSegmentStatus @default(PENDING)
+  attemptCount     Int                      @default(0)
+  checkpoint       Json?
+  outputStorageKey String?                  @unique
+  outputSizeBytes  BigInt?
+  outputSha256     String?
+  errorMessage     String?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  renderJob VideoRenderJob @relation(fields: [renderJobId], references: [id], onDelete: Cascade)
+
+  @@unique([renderJobId, sequence])
+  @@index([renderJobId, status])
+  @@index([status, updatedAt])
+}
+
+enum LibraryItemType {
+  SCRIPT
+  DOCUMENT
+  IMAGE
+  AUDIO
+  VIDEO
+  RESEARCH
+  OTHER
+}
+
+enum LibraryItemStatus {
+  ACTIVE
+  ARCHIVED
+  DELETED
+}
+
+enum LibraryVersionRole {
+  ORIGINAL
+  EXTRACTED
+  PREPARED
+  DERIVATIVE
+}
+
+enum DocumentProcessingStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum ActorAssetType {
+  PORTRAIT
+  VOICE_SAMPLE
+  VIDEO_SAMPLE
+  OTHER
+}
+
+enum ActorConsentStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum NewsSourceType {
+  INTERNATIONAL
+  NATIONAL
+  AFRICAN
+  REGIONAL
+  OFFICIAL
+}
+
+enum NewsStoryStatus {
+  DISCOVERED
+  VERIFYING
+  VERIFIED
+  NEEDS_REVIEW
+  REJECTED
+  APPROVED
+  HELD
+}
+
+enum NewsEditionStatus {
+  SCHEDULED
+  QUEUED
+  PROCESSING
+  COMPLETED
+  HELD
+  FAILED
+  CANCELLED
+}
+
+enum NewsEditionApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NewsAgentRole {
+  DISPATCHER
+  NEWS_INTELLIGENCE
+  NEWS_VERIFICATION
+  EDITORIAL_BULLETIN
+  COMMERCIAL_ADVERTISING
+  PUBLISHING_AUDIENCE
+}
+
+enum CommercialApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVOKED
+  EXPIRED
+}
+
+enum CommercialAdvertisingCategory {
+  GENERAL_COMMERCIAL
+  NIGERIAN_NATIONAL_POLITICAL
+  RELIGIOUS_CAMPAIGN
+  OTHER
+}
+
+enum CommercialAdvertiserType {
+  BUSINESS
+  ACADEMIC
+  INSTITUTION
+  ORGANISATION
+  BLOGGER
+  MEDIA_CONTENT_CREATOR
+}
+
+enum CommercialPolicyStatus {
+  PENDING
+  APPROVED
+  BLOCKED
+}
+
+model NewsSource {
+  id                  String         @id @default(cuid())
+  organizationId      String
+  workspaceId         String
+  name                String
+  sourceUrl           String
+  feedUrl             String?
+  sourceType          NewsSourceType @default(INTERNATIONAL)
+  isActive            Boolean        @default(true)
+  pollingEnabled      Boolean        @default(true)
+  pollIntervalSeconds Int            @default(900)
+  lastPolledAt        DateTime?
+  nextPollAt          DateTime?
+  lastPollError       String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  stories NewsStory[]
+
+  @@unique([organizationId, workspaceId, sourceUrl])
+  @@index([organizationId, workspaceId, isActive])
+  @@index([organizationId, workspaceId, pollingEnabled, nextPollAt], map: "NewsSource_organizationId_workspaceId_pollingEnabled_nextPollAt")
+}
+
+model NewsStory {
+  id                   String          @id @default(cuid())
+  organizationId       String
+  workspaceId          String
+  sourceId             String
+  title                String
+  summary              String?
+  sourceUrl            String
+  subject              String?
+  geography            String?
+  importance           Int             @default(0)
+  isBreaking           Boolean         @default(false)
+  status               NewsStoryStatus @default(DISCOVERED)
+  dedupeKey            String
+  originalPublishedAt  DateTime?
+  updatedAtSource      DateTime?
+  ingestedAt           DateTime        @default(now())
+  verificationEvidence Json?
+  confidence           Int?
+  approvedAt           DateTime?
+  approvedById         String?
+
+  source            NewsSource              @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  verificationAudit NewsVerificationAudit[]
+
+  @@unique([organizationId, workspaceId, dedupeKey])
+  @@index([organizationId, workspaceId, status, ingestedAt])
+  @@index([organizationId, workspaceId, isBreaking, importance])
+}
+
+model NewsVerificationAudit {
+  id             String          @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  storyId        String
+  actorId        String?
+  fromStatus     NewsStoryStatus
+  toStatus       NewsStoryStatus
+  evidence       Json?
+  confidence     Int?
+  note           String?
+  createdAt      DateTime        @default(now())
+
+  story NewsStory @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, workspaceId, storyId, createdAt], map: "NewsVerificationAudit_organizationId_workspaceId_storyId_create")
+}
+
+model NewsEdition {
+  id                              String                    @id @default(cuid())
+  organizationId                  String
+  workspaceId                     String
+  editionNumber                   Int
+  scheduledIdentity               String
+  scheduledAt                     DateTime
+  timezone                        String                    @default("Africa/Lagos")
+  actualStartAt                   DateTime?
+  completedAt                     DateTime?
+  status                          NewsEditionStatus         @default(SCHEDULED)
+  approvalStatus                  NewsEditionApprovalStatus @default(PENDING)
+  approvedById                    String?
+  approvedAt                      DateTime?
+  rejectedById                    String?
+  rejectedAt                      DateTime?
+  approvalNote                    String?
+  heldReason                      String?
+  actualNewsDurationSeconds       Float?
+  actualCommercialDurationSeconds Float?
+  finalRenderedDurationSeconds    Float?
+  bulletinMediaAssetId            String?
+  contentId                       String?                   @unique
+  videoProjectId                  String?                   @unique
+  videoRenderJobId                String?                   @unique
+  programmeDurationSeconds        Int?
+  storySnapshot                   Json?
+  storySnapshotSha256             String?
+  errorCode                       String?
+  errorMessage                    String?
+  attemptCount                    Int                       @default(0)
+  maxAttempts                     Int                       @default(3)
+  nextAttemptAt                   DateTime?
+  leaseOwner                      String?
+  leaseExpiresAt                  DateTime?
+  heartbeatAt                     DateTime?
+  bulletinScript                  String?
+  createdAt                       DateTime                  @default(now())
+  updatedAt                       DateTime                  @updatedAt
+
+  approvedBy User? @relation("NewsEditionApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  rejectedBy User? @relation("NewsEditionRejectedBy", fields: [rejectedById], references: [id], onDelete: SetNull)
+
+  content            Content?        @relation("NewsEditionContent", fields: [contentId], references: [id], onDelete: SetNull)
+  videoProject       VideoProject?   @relation("NewsEditionVideoProject", fields: [videoProjectId], references: [id], onDelete: SetNull)
+  videoRenderJob     VideoRenderJob? @relation("NewsEditionVideoRenderJob", fields: [videoRenderJobId], references: [id], onDelete: SetNull)
+  bulletinMediaAsset MediaAsset?     @relation("NewsEditionBulletinMedia", fields: [bulletinMediaAssetId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, workspaceId, scheduledIdentity])
+  @@index([organizationId, workspaceId, status, scheduledAt])
+  @@index([status, scheduledAt])
+  @@index([leaseExpiresAt])
+  @@index([organizationId, workspaceId, approvalStatus])
+  @@index([scheduledAt])
+}
+
+model NewsroomAgent {
+  id             String        @id @default(cuid())
+  organizationId String?
+  workspaceId    String?
+  name           String
+  role           NewsAgentRole
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([organizationId, workspaceId, name])
+  @@index([organizationId, workspaceId, role, isActive])
+}
+
+model NewsAgentAction {
+  id             String   @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  agentName      String
+  action         String
+  resourceType   String
+  resourceId     String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, workspaceId, createdAt])
+  @@index([organizationId, workspaceId, agentName, createdAt], map: "NewsAgentAction_organizationId_workspaceId_agentName_createdAt_")
+}
+
+model CommercialCampaign {
+  id                  String                        @id @default(cuid())
+  organizationId      String
+  workspaceId         String
+  advertiserName      String
+  advertiserType      CommercialAdvertiserType?
+  name                String
+  creativeAssetId     String
+  advertisingCategory CommercialAdvertisingCategory @default(OTHER)
+  advertisingPurpose  String
+  advertDescription   String?
+  policyStatus        CommercialPolicyStatus        @default(PENDING)
+  policyReason        String?
+  policyReviewedAt    DateTime?
+  policyReviewedById  String?
+  status              CommercialApprovalStatus      @default(PENDING)
+  startsAt            DateTime
+  endsAt              DateTime
+  approvedAt          DateTime?
+  approvedById        String?
+  revenue             Decimal?                      @db.Decimal(18, 2)
+  createdAt           DateTime                      @default(now())
+  updatedAt           DateTime                      @updatedAt
+
+  placements CommercialPlacement[]
+
+  @@index([organizationId, workspaceId, status, startsAt, endsAt], map: "CommercialCampaign_organizationId_workspaceId_status_startsAt_e")
+  @@index([creativeAssetId])
+}
+
+model CommercialPlacement {
+  id                       String    @id @default(cuid())
+  organizationId           String
+  workspaceId              String
+  campaignId               String
+  editionId                String
+  position                 Int       @default(1)
+  scheduledDurationSeconds Float
+  actualPlaybackSeconds    Float?
+  deliveryConfirmed        Boolean   @default(false)
+  deliveredAt              DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  campaign CommercialCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([editionId, campaignId, position])
+  @@index([organizationId, workspaceId, campaignId])
+}
+
+model StudioMediaPreference {
+  id             String   @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  userId         String
+  mediaAssetId   String?
+  externalUrl    String?
+  title          String?
+  isFavourite    Boolean  @default(false)
+  lastViewedAt   DateTime @default(now())
+  viewCount      Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([organizationId, workspaceId, userId, mediaAssetId], map: "StudioMediaPreference_organizationId_workspaceId_userId_mediaAs")
+  @@index([organizationId, workspaceId, userId, lastViewedAt], map: "StudioMediaPreference_organizationId_workspaceId_userId_lastVie")
+  @@index([organizationId, workspaceId, userId, isFavourite], map: "StudioMediaPreference_organizationId_workspaceId_userId_isFavou")
+}
+
+model LibraryItem {
+  id             String            @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  createdById    String
+  title          String
+  description    String?
+  type           LibraryItemType
+  status         LibraryItemStatus @default(ACTIVE)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  organization Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy    User                      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  versions     LibraryVersion[]
+  projectLinks VideoProjectLibraryItem[]
+
+  @@index([organizationId, workspaceId, createdAt])
+  @@index([createdById])
+  @@index([type, status])
+}
+
+model LibraryVersion {
+  id              String             @id @default(cuid())
+  libraryItemId   String
+  mediaAssetId    String
+  createdById     String
+  versionNumber   Int
+  role            LibraryVersionRole
+  parentVersionId String?
+  notes           String?
+  createdAt       DateTime           @default(now())
+
+  libraryItem   LibraryItem      @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+  mediaAsset    MediaAsset       @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  createdBy     User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  parentVersion LibraryVersion?  @relation("LibraryVersionLineage", fields: [parentVersionId], references: [id], onDelete: SetNull)
+  childVersions LibraryVersion[] @relation("LibraryVersionLineage")
+
+  @@unique([libraryItemId, versionNumber])
+  @@index([mediaAssetId])
+  @@index([createdById])
+  @@index([parentVersionId])
+}
+
+model DocumentProcessingJob {
+  id                 String                   @id @default(cuid())
+  organizationId     String
+  workspaceId        String
+  requestedById      String
+  sourceMediaAssetId String
+  outputMediaAssetId String?
+  operation          String                   @default("EXTRACT_TEXT")
+  status             DocumentProcessingStatus @default(QUEUED)
+  attemptCount       Int                      @default(0)
+  maxAttempts        Int                      @default(3)
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  heartbeatAt        DateTime?
+  checkpoint         Json?
+  errorCode          String?
+  errorMessage       String?
+  createdAt          DateTime                 @default(now())
+  completedAt        DateTime?
+  updatedAt          DateTime                 @updatedAt
+
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace        Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  requestedBy      User         @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+  sourceMediaAsset MediaAsset   @relation("DocumentJobSource", fields: [sourceMediaAssetId], references: [id], onDelete: Restrict)
+  outputMediaAsset MediaAsset?  @relation("DocumentJobOutput", fields: [outputMediaAssetId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([leaseExpiresAt])
+  @@index([sourceMediaAssetId])
+  @@index([organizationId, workspaceId])
+}
+
+model Actor {
+  id                   String   @id @default(cuid())
+  organizationId       String
+  workspaceId          String
+  createdById          String
+  responsibleManagerId String?
+  displayName          String
+  description          String?
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace                   Workspace                    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy                   User                         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  responsibleManager          User?                        @relation("ActorResponsibleManager", fields: [responsibleManagerId], references: [id], onDelete: SetNull)
+  assets                      ActorAsset[]
+  consents                    ActorConsent[]
+  signingDelegations          ActorSigningDelegation[]
+  signingEnvelopes            SigningEnvelope[]
+  documentGovernanceWorkflows DocumentGovernanceWorkflow[]
+
+  @@index([organizationId, workspaceId])
+  @@index([createdById])
+  @@index([responsibleManagerId])
+  @@index([isActive])
+}
+
+model ActorAsset {
+  id           String         @id @default(cuid())
+  actorId      String
+  mediaAssetId String
+  type         ActorAssetType
+  isDefault    Boolean        @default(false)
+  description  String?
+  createdAt    DateTime       @default(now())
+
+  actor      Actor          @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  mediaAsset MediaAsset     @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  consents   ActorConsent[] @relation("ActorAssetConsent")
+
+  @@unique([actorId, mediaAssetId])
+  @@index([actorId, type])
+}
+
+model ActorConsent {
+  id                      String             @id @default(cuid())
+  actorId                 String
+  actorAssetId            String?
+  evidenceMediaAssetId    String
+  grantedById             String
+  signerName              String?
+  signerIdentityRef       String?
+  signatureVerified       Boolean            @default(false)
+  signatureVerifiedAt     DateTime?
+  status                  ActorConsentStatus @default(ACTIVE)
+  permitsImageUse         Boolean            @default(false)
+  permitsRecordedVoice    Boolean            @default(false)
+  permitsAiVoiceCloning   Boolean            @default(false)
+  permitsCommercialUse    Boolean            @default(false)
+  termsVersion            String
+  permittedUseDescription String?
+  compensationTerms       String?
+  territory               String?
+  allowedPlatforms        String?
+  signedAt                DateTime
+  expiresAt               DateTime?
+  revokedAt               DateTime?
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+
+  actor              Actor               @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  actorAsset         ActorAsset?         @relation("ActorAssetConsent", fields: [actorAssetId], references: [id], onDelete: Restrict)
+  evidenceMediaAsset MediaAsset          @relation(fields: [evidenceMediaAssetId], references: [id], onDelete: Restrict)
+  grantedBy          User                @relation(fields: [grantedById], references: [id], onDelete: Restrict)
+  auditEvents        ActorConsentAudit[]
+
+  @@index([actorId, status])
+  @@index([evidenceMediaAssetId])
+  @@index([actorAssetId])
+  @@index([grantedById])
+  @@index([expiresAt])
+}
+
+model ActorConsentAudit {
+  id             String              @id @default(cuid())
+  organizationId String
+  workspaceId    String
+  consentId      String
+  actorId        String
+  userId         String?
+  action         String
+  fromStatus     ActorConsentStatus?
+  toStatus       ActorConsentStatus?
+  metadata       Json?
+  createdAt      DateTime            @default(now())
+
+  consent ActorConsent @relation(fields: [consentId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, workspaceId, consentId, createdAt], map: "ActorConsentAudit_organizationId_workspaceId_consentId_createdA")
+  @@index([organizationId, workspaceId, actorId, createdAt], map: "ActorConsentAudit_organizationId_workspaceId_actorId_createdAt_")
+}
+
+model VideoProjectLibraryItem {
+  id            String   @id @default(cuid())
+  projectId     String
+  libraryItemId String
+  addedById     String
+  createdAt     DateTime @default(now())
+
+  project     VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  libraryItem LibraryItem  @relation(fields: [libraryItemId], references: [id], onDelete: Cascade)
+  addedBy     User         @relation(fields: [addedById], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, libraryItemId])
+  @@index([libraryItemId])
+  @@index([addedById])
+}
+
+model RecordingSession {
+  id                   String                 @id @default(cuid())
+  organizationId       String
+  workspaceId          String
+  createdById          String
+  title                String
+  config               Json?
+  status               RecordingSessionStatus @default(ACTIVE)
+  maxDurationSeconds   Int                    @default(21600)
+  partDurationSeconds  Int                    @default(7200)
+  chunkIntervalSeconds Int                    @default(60)
+  currentPartIndex     Int                    @default(0)
+  nextSequence         Int                    @default(0)
+  totalBytes           BigInt                 @default(0)
+  totalDurationMs      BigInt                 @default(0)
+  startedAt            DateTime               @default(now())
+  lastChunkAt          DateTime?
+  interruptedAt        DateTime?
+  resumedAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy    User             @relation("RecordingSessionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  chunks       RecordingChunk[]
+
+  @@index([organizationId, workspaceId, status])
+  @@index([createdById, status])
+}
+
+model RecordingChunk {
+  id         String   @id @default(cuid())
+  sessionId  String
+  sequence   Int
+  partIndex  Int
+  storageKey String   @unique
+  mimeType   String
+  sizeBytes  BigInt
+  sha256     String
+  durationMs Int?
+  receivedAt DateTime @default(now())
+  verifiedAt DateTime
+
+  session RecordingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, sequence])
+  @@index([sessionId, partIndex, sequence])
+}
+
+enum OrganizationEmailProvider {
+  GMAIL
+  OUTLOOK
+  HOTMAIL
+  MSN
+  YAHOO
+  ZOHO
+  CUSTOM_SMTP
+}
+
+enum OrganizationEmailAccountStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  DISCONNECTED
+}
+
+enum OrganizationEmailAuthMethod {
+  OAUTH2
+  APP_PASSWORD
+  SMTP_CREDENTIALS
+}
+
+enum DocumentGovernanceProfile {
+  GENERAL
+  ACTOR_CONTRACT
+}
+
+enum DocumentGovernanceStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  LEGAL_SIGNING
+  COMPLETED
+  CANCELLED
+}
+
+enum DocumentGovernanceStageStatus {
+  PENDING
+  ACTIVE
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum DocumentGovernanceReturnStatus {
+  QUEUED
+  SENT
+  FAILED
+  REVOKED
+  EXPIRED
+  DOWNLOADED
+}
+
+enum DocumentGovernanceReturnChallengeStatus {
+  PENDING
+  VERIFIED
+  LOCKED
+  EXPIRED
+  CANCELLED
+}
+
+enum DocumentGovernanceDecision {
+  APPROVE_AND_SIGN
+  REJECT
+}
+
+enum DocumentGovernanceSignatureKind {
+  DRAWN
+  UPLOADED
+}
+
+enum DocumentGovernanceApproverScope {
+  ORGANIZATION
+  WORKSPACE
+}
+
+model DocumentGovernanceTemplate {
+  id             String                    @id @default(cuid())
+  organizationId String
+  createdById    String
+  name           String
+  description    String?
+  profile        DocumentGovernanceProfile @default(GENERAL)
+  isActive       Boolean                   @default(true)
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+
+  organization Organization                        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User                                @relation("DocumentGovernanceTemplateCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions     DocumentGovernanceTemplateVersion[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, isActive])
+  @@index([organizationId, profile])
+}
+
+model DocumentGovernanceTemplateVersion {
+  id            String   @id @default(cuid())
+  templateId    String
+  versionNumber Int
+  changeNote    String?
+  createdAt     DateTime @default(now())
+
+  template  DocumentGovernanceTemplate        @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  stages    DocumentGovernanceTemplateStage[]
+  workflows DocumentGovernanceWorkflow[]
+
+  @@unique([templateId, versionNumber])
+  @@index([templateId, createdAt])
+}
+
+model DocumentGovernanceTemplateStage {
+  id                String                          @id @default(cuid())
+  templateVersionId String
+  stageOrder        Int
+  name              String
+  approverRoleId    String
+  approverScope     DocumentGovernanceApproverScope @default(WORKSPACE)
+  createdAt         DateTime                        @default(now())
+
+  templateVersion DocumentGovernanceTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  approverRole    Role                              @relation("DocumentGovernanceTemplateStageRole", fields: [approverRoleId], references: [id], onDelete: Restrict)
+
+  @@unique([templateVersionId, stageOrder])
+  @@index([approverRoleId, approverScope])
+}
+
+model DocumentGovernanceWorkflow {
+  id                        String                    @id @default(cuid())
+  organizationId            String
+  workspaceId               String?
+  actorId                   String?
+  createdById               String
+  legalSigningEnvelopeId    String?                   @unique
+  templateVersionId         String?
+  resubmittedFromWorkflowId String?
+  reference                 String
+  title                     String
+  description               String?
+  sourceModule              String
+  sourceRecordType          String
+  sourceRecordId            String
+  profile                   DocumentGovernanceProfile @default(GENERAL)
+  status                    DocumentGovernanceStatus  @default(DRAFT)
+  currentStageOrder         Int                       @default(1)
+  approvedAt                DateTime?
+  rejectedAt                DateTime?
+  rejectionReason           String?
+  createdAt                 DateTime                  @default(now())
+  updatedAt                 DateTime                  @updatedAt
+
+  organization            Organization                       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workspace               Workspace?                         @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  actor                   Actor?                             @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdBy               User                               @relation("DocumentGovernanceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  legalSigningEnvelope    SigningEnvelope?                   @relation(fields: [legalSigningEnvelopeId], references: [id], onDelete: SetNull)
+  templateVersion         DocumentGovernanceTemplateVersion? @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  resubmittedFromWorkflow DocumentGovernanceWorkflow?        @relation("DocumentGovernanceResubmissions", fields: [resubmittedFromWorkflowId], references: [id], onDelete: Restrict)
+  resubmissions           DocumentGovernanceWorkflow[]       @relation("DocumentGovernanceResubmissions")
+
+  stages          DocumentGovernanceStage[]
+  versions        DocumentGovernanceVersion[]
+  events          DocumentGovernanceEvent[]
+  actorCase       DocumentGovernanceActorCase?
+  rejectionReturn DocumentGovernanceReturn?
+
+  @@unique([organizationId, reference])
+  @@index([organizationId, status, createdAt])
+  @@index([workspaceId, status])
+  @@index([sourceModule, sourceRecordType, sourceRecordId])
+  @@index([actorId])
+  @@index([resubmittedFromWorkflowId])
+}
+
+model DocumentGovernanceVersion {
+  id             String   @id @default(cuid())
+  workflowId     String
+  versionNumber  Int
+  filename       String
+  mimeType       String
+  sizeBytes      BigInt
+  storageKey     String   @unique
+  sha256         String
+  isApprovalCopy Boolean  @default(false)
+  createdById    String
+  createdAt      DateTime @default(now())
+
+  workflow         DocumentGovernanceWorkflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  createdBy        User                       @relation("DocumentGovernanceVersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sourceActions    DocumentGovernanceAction[] @relation("DocumentGovernanceActionSourceVersion")
+  approvalActions  DocumentGovernanceAction[] @relation("DocumentGovernanceActionApprovalCopy")
+  rejectionReturns DocumentGovernanceReturn[]
+
+  @@unique([workflowId, versionNumber])
+  @@index([workflowId, createdAt])
+}
+
+model DocumentGovernanceStage {
+  id             String                        @id @default(cuid())
+  workflowId     String
+  stageOrder     Int
+  name           String
+  assignedUserId String
+  status         DocumentGovernanceStageStatus @default(PENDING)
+  activatedAt    DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime                      @default(now())
+  updatedAt      DateTime                      @updatedAt
+
+  workflow   DocumentGovernanceWorkflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  assignedTo User                       @relation("DocumentGovernanceStageAssignee", fields: [assignedUserId], references: [id], onDelete: Restrict)
+  actions    DocumentGovernanceAction[]
+
+  @@unique([workflowId, stageOrder])
+  @@index([assignedUserId, status])
+}
+
+model DocumentGovernanceAction {
+  id                      String                           @id @default(cuid())
+  stageId                 String
+  sourceVersionId         String
+  approvalCopyVersionId   String?                          @unique
+  sourceDocumentSha256    String
+  signerName              String?
+  signerEmail             String?
+  signatureImageMimeType  String?
+  signatureImageSizeBytes BigInt?
+  signaturePlacement      Json?
+  userId                  String
+  decision                DocumentGovernanceDecision
+  reason                  String?
+  signatureKind           DocumentGovernanceSignatureKind?
+  signatureStorageKey     String?                          @unique
+  signatureSha256         String?
+  signedAt                DateTime?
+  createdAt               DateTime                         @default(now())
+
+  stage               DocumentGovernanceStage    @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  sourceVersion       DocumentGovernanceVersion  @relation("DocumentGovernanceActionSourceVersion", fields: [sourceVersionId], references: [id], onDelete: Restrict)
+  approvalCopyVersion DocumentGovernanceVersion? @relation("DocumentGovernanceActionApprovalCopy", fields: [approvalCopyVersionId], references: [id], onDelete: Restrict)
+  user                User                       @relation("DocumentGovernanceActionUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([stageId, userId])
+  @@index([sourceVersionId])
+  @@index([userId, createdAt])
+}
+
+model DocumentGovernanceEvent {
+  id          String   @id @default(cuid())
+  workflowId  String
+  actorUserId String?
+  eventType   String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  workflow DocumentGovernanceWorkflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  actor    User?                      @relation("DocumentGovernanceEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([workflowId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+model DocumentGovernanceActorCase {
+  id                            String   @id @default(cuid())
+  workflowId                    String   @unique
+  representativeName            String?
+  representativeEmail           String?
+  representativeRelationship    String?
+  productionRightsScope         String?
+  assetPreservationRequirements String?
+  actorApprovalRequired         Boolean  @default(true)
+  createdAt                     DateTime @default(now())
+  updatedAt                     DateTime @updatedAt
+
+  workflow DocumentGovernanceWorkflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+}
+
+enum SigningEnvelopeStatus {
+  DRAFT
+  AWAITING_SIGNATURES
+  SIGNED
+  REJECTED
+  DISTRIBUTION_PENDING
+  DISTRIBUTED
+  EFILING_PENDING
+  FILED
+  CLOSED
+  CANCELLED
+}
+
+enum SigningParticipantStatus {
+  PENDING
+  INVITED
+  AWAITING_SIGNATURE
+  IDENTITY_VERIFIED
+  SIGNED
+  CLOSED
+  REJECTED
+  CANCELLED
+}
+
+enum IdentityChallengeStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  LOCKED
+  CANCELLED
+}
+
+enum DocumentDeliveryStatus {
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  FAILED
+  BOUNCED
+}
+
+enum DocumentDeliveryPurpose {
+  SIGNING_INVITATION
+  FINAL_DISTRIBUTION
+  REJECTION_RETURN
+}
+
+enum DeliveryAccessChallengeStatus {
+  PENDING
+  VERIFIED
+  LOCKED
+  EXPIRED
+  CANCELLED
+}
+
+enum FilingRecordStatus {
+  PENDING
+  IN_PROGRESS
+  FILED
+  FAILED
+}
+
+model OrganizationEmailAccount {
+  id                   String                         @id @default(cuid())
+  organizationId       String
+  createdById          String?
+  provider             OrganizationEmailProvider
+  authMethod           OrganizationEmailAuthMethod
+  status               OrganizationEmailAccountStatus @default(PENDING_VERIFICATION)
+  senderName           String
+  senderEmail          String
+  smtpHost             String?
+  smtpPort             Int?
+  useTls               Boolean                        @default(true)
+  username             String?
+  encryptedCredentials String?
+  oauthTokenExpiresAt  DateTime?
+  isDefault            Boolean                        @default(false)
+  lastTestedAt         DateTime?
+  lastError            String?
+  createdAt            DateTime                       @default(now())
+  updatedAt            DateTime                       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation("OrganizationEmailAccountCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, senderEmail])
+  @@index([organizationId, status])
+  @@index([createdById])
+}
+
+model SigningEnvelope {
+  id                   String                @id @default(cuid())
+  organizationId       String
+  workspaceId          String?
+  actorId              String?
+  senderId             String
+  reference            String
+  externalReference    String?
+  title                String
+  description          String?
+  status               SigningEnvelopeStatus @default(DRAFT)
+  documentFilename     String
+  documentMimeType     String
+  documentSizeBytes    BigInt
+  documentStorageKey   String                @unique
+  documentSha256       String
+  packageSha256        String?
+  packageDocumentCount Int                   @default(1)
+  finalStorageKey      String?               @unique
+  finalSha256          String?
+  finalisedAt          DateTime?
+  rejectedAt           DateTime?
+  rejectionReason      String?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workspace    Workspace?   @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  actor        Actor?       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  sender       User         @relation("SigningEnvelopeSender", fields: [senderId], references: [id], onDelete: Restrict)
+
+  documents                      SigningDocument[]
+  participants                   SigningParticipant[]
+  signatureEvents                SignatureEvent[]
+  workflowEvents                 SigningWorkflowEvent[]
+  deliveries                     DocumentDelivery[]
+  filingRecord                   FilingRecord?
+  documentGovernanceWorkflow     DocumentGovernanceWorkflow?
+  actorSigningIdentityChallenges ActorSigningIdentityChallenge[]
+
+  @@unique([organizationId, reference])
+  @@unique([organizationId, externalReference])
+  @@index([organizationId, status, createdAt])
+  @@index([workspaceId])
+  @@index([actorId])
+  @@index([senderId, createdAt])
+}
+
+model SigningParticipant {
+  id                 String                   @id @default(cuid())
+  envelopeId         String
+  userId             String?
+  name               String
+  email              String
+  signingOrder       Int
+  status             SigningParticipantStatus @default(PENDING)
+  invitedAt          DateTime?
+  identityVerifiedAt DateTime?
+  signedAt           DateTime?
+  rejectedAt         DateTime?
+  rejectionReason    String?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+
+  envelope SigningEnvelope @relation(fields: [envelopeId], references: [id], onDelete: Restrict)
+  user     User?           @relation("SigningParticipantUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  challenges              IdentityChallenge[]
+  actorIdentityChallenges ActorSigningIdentityChallenge[]
+  invitations             SigningInvitation[]
+  signatureEvent          SignatureEvent?
+  deliveries              DocumentDelivery[]
+
+  @@unique([envelopeId, signingOrder])
+  @@index([envelopeId, status, signingOrder])
+  @@index([userId])
+  @@index([email])
+}
+
+model SigningInvitation {
+  id            String    @id @default(cuid())
+  participantId String
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  usedAt        DateTime?
+  revokedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  participant SigningParticipant @relation(fields: [participantId], references: [id], onDelete: Restrict)
+
+  @@index([participantId, createdAt])
+  @@index([expiresAt])
+  @@index([revokedAt])
+}
+
+model IdentityChallenge {
+  id                 String                  @id @default(cuid())
+  participantId      String
+  challengeHash      String                  @unique
+  status             IdentityChallengeStatus @default(PENDING)
+  verificationMethod String                  @default("EMAIL_OTP")
+  attemptCount       Int                     @default(0)
+  maxAttempts        Int                     @default(5)
+  expiresAt          DateTime
+  verifiedAt         DateTime?
+  consumedAt         DateTime?
+  createdAt          DateTime                @default(now())
+
+  participant    SigningParticipant @relation(fields: [participantId], references: [id], onDelete: Restrict)
+  signatureEvent SignatureEvent?
+
+  @@index([participantId, status, expiresAt])
+}
+
+model SignatureEvent {
+  id                       String   @id @default(cuid())
+  envelopeId               String
+  participantId            String
+  identityChallengeId      String?  @unique
+  documentSha256           String
+  packageSha256            String?
+  signerName               String
+  signingIntent            String
+  verificationMethod       String   @default("EMAIL_OTP")
+  signedAt                 DateTime @default(now())
+  ipAddress                String?
+  userAgent                String?
+  evidenceMetadata         Json?
+  actorIdentityChallengeId String?  @unique
+  createdAt                DateTime @default(now())
+
+  envelope               SigningEnvelope                @relation(fields: [envelopeId], references: [id], onDelete: Restrict)
+  participant            SigningParticipant             @relation(fields: [participantId], references: [id], onDelete: Restrict)
+  identityChallenge      IdentityChallenge?             @relation(fields: [identityChallengeId], references: [id], onDelete: Restrict)
+  actorIdentityChallenge ActorSigningIdentityChallenge? @relation("ActorSignatureIdentityChallenge", fields: [actorIdentityChallengeId], references: [id], onDelete: Restrict)
+
+  documentSignatures SigningDocumentSignature[]
+
+  @@unique([participantId])
+  @@index([envelopeId, signedAt])
+  @@index([documentSha256])
+  @@index([packageSha256])
+}
+
+model DocumentDeliveryAccessChallenge {
+  id              String                        @id @default(cuid())
+  deliveryId      String
+  recipientEmail  String
+  codeDigest      String
+  status          DeliveryAccessChallengeStatus @default(PENDING)
+  attemptCount    Int                           @default(0)
+  maxAttempts     Int                           @default(5)
+  expiresAt       DateTime
+  verifiedAt      DateTime?
+  accessTokenHash String?                       @unique
+  accessExpiresAt DateTime?
+  downloadedAt    DateTime?
+  createdAt       DateTime                      @default(now())
+  updatedAt       DateTime                      @updatedAt
+
+  delivery DocumentDelivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@index([deliveryId, createdAt])
+  @@index([recipientEmail, createdAt])
+  @@index([status, expiresAt])
+  @@index([accessExpiresAt, downloadedAt])
+}
+
+model DocumentDeliveryAccessEvent {
+  id         String   @id @default(cuid())
+  deliveryId String
+  eventType  String
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  delivery DocumentDelivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@index([deliveryId, createdAt])
+  @@index([eventType, createdAt])
+}
+
+model SigningWorkflowEvent {
+  id         String   @id @default(cuid())
+  envelopeId String
+  actorId    String?
+  eventType  String
+  fromStatus String?
+  toStatus   String?
+  reason     String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  envelope SigningEnvelope @relation(fields: [envelopeId], references: [id], onDelete: Restrict)
+  actor    User?           @relation("SigningWorkflowActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([envelopeId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model DocumentDelivery {
+  id                     String                  @id @default(cuid())
+  envelopeId             String
+  purpose                DocumentDeliveryPurpose @default(FINAL_DISTRIBUTION)
+  recipientParticipantId String?
+  recipientName          String?
+  recipientEmail         String
+  accessLinkTokenHash    String?                 @unique
+  accessLinkExpiresAt    DateTime?
+  providerMessageId      String?
+  failedAt               DateTime?
+  bouncedAt              DateTime?
+  status                 DocumentDeliveryStatus  @default(QUEUED)
+  attemptCount           Int                     @default(0)
+  lastError              String?
+  queuedAt               DateTime                @default(now())
+  sentAt                 DateTime?
+  deliveredAt            DateTime?
+  nextAttemptAt          DateTime?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+
+  envelope         SigningEnvelope                   @relation(fields: [envelopeId], references: [id], onDelete: Restrict)
+  accessChallenges DocumentDeliveryAccessChallenge[]
+  accessEvents     DocumentDeliveryAccessEvent[]
+  participant      SigningParticipant?               @relation(fields: [recipientParticipantId], references: [id], onDelete: Restrict)
+
+  @@index([envelopeId, status])
+  @@index([status, nextAttemptAt])
+  @@index([recipientEmail])
+  @@index([recipientParticipantId])
+  @@index([providerMessageId])
+}
+
+model FilingRecord {
+  id                 String             @id @default(cuid())
+  envelopeId         String             @unique
+  filedById          String?
+  status             FilingRecordStatus @default(PENDING)
+  filingReference    String?
+  filingDestination  String?
+  evidenceStorageKey String?
+  evidenceSha256     String?
+  notes              String?
+  submittedAt        DateTime?
+  filedAt            DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  envelope SigningEnvelope @relation(fields: [envelopeId], references: [id], onDelete: Restrict)
+  filedBy  User?           @relation("FilingRecordFiledBy", fields: [filedById], references: [id], onDelete: SetNull)
+
+  @@index([status, submittedAt])
+  @@index([filingReference])
+}
+
+enum ActorSigningDelegationStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+model ActorSigningDelegation {
+  id               String                       @id @default(cuid())
+  organizationId   String
+  workspaceId      String
+  actorId          String
+  signerUserId     String
+  grantedByUserId  String
+  revokedByUserId  String?
+  status           ActorSigningDelegationStatus @default(ACTIVE)
+  effectiveFrom    DateTime                     @default(now())
+  expiresAt        DateTime?
+  revokedAt        DateTime?
+  reason           String
+  revocationReason String?
+  createdAt        DateTime                     @default(now())
+  updatedAt        DateTime                     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor        Actor        @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  signer       User         @relation("ActorSigningDelegationSigner", fields: [signerUserId], references: [id], onDelete: Restrict)
+  grantedBy    User         @relation("ActorSigningDelegationGrantedBy", fields: [grantedByUserId], references: [id], onDelete: Restrict)
+  revokedBy    User?        @relation("ActorSigningDelegationRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, workspaceId, actorId, status])
+  @@index([signerUserId, status])
+  @@index([grantedByUserId])
+  @@index([expiresAt])
+}
+
+model OrganizationSigningAccess {
+  id             String    @id @default(cuid())
+  organizationId String
+  userId         String
+  grantedById    String
+  revokedById    String?
+  grantedAt      DateTime  @default(now())
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation("OrganizationSigningAccessUser", fields: [userId], references: [id], onDelete: Restrict)
+  grantedBy    User         @relation("OrganizationSigningAccessGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+  revokedBy    User?        @relation("OrganizationSigningAccessRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, userId])
+  @@index([organizationId, revokedAt])
+  @@index([userId, revokedAt])
+  @@index([grantedById])
+}
+
+model PasswordResetRequest {
+  id        String    @id @default(cuid())
+  userId    String?
+  emailHash String
+  ipHash    String
+  tokenHash String?   @unique
+  expiresAt DateTime?
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([emailHash, createdAt])
+  @@index([ipHash, createdAt])
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+model SigningDocument {
+  id          String   @id @default(cuid())
+  envelopeId  String
+  filename    String
+  mimeType    String
+  sizeBytes   BigInt
+  storageKey  String   @unique
+  sha256      String
+  sortOrder   Int
+  title       String?
+  description String?
+  createdAt   DateTime @default(now())
+
+  envelope SigningEnvelope @relation(fields: [envelopeId], references: [id], onDelete: Restrict)
+
+  documentSignatures SigningDocumentSignature[]
+
+  @@unique([envelopeId, sortOrder])
+  @@index([envelopeId])
+}
+
+model SigningDocumentSignature {
+  id                String   @id @default(cuid())
+  signatureEventId  String
+  signingDocumentId String
+  documentSha256    String
+  createdAt         DateTime @default(now())
+
+  signatureEvent  SignatureEvent  @relation(fields: [signatureEventId], references: [id], onDelete: Restrict)
+  signingDocument SigningDocument @relation(fields: [signingDocumentId], references: [id], onDelete: Restrict)
+
+  @@unique([signatureEventId, signingDocumentId])
+  @@index([signatureEventId])
+  @@index([signingDocumentId])
+}
+
+model ActorSigningIdentityChallenge {
+  id                 String                  @id @default(cuid())
+  organizationId     String
+  envelopeId         String
+  participantId      String
+  userId             String
+  challengeHash      String                  @unique
+  status             IdentityChallengeStatus @default(PENDING)
+  verificationMethod String                  @default("EMAIL_OTP")
+  attemptCount       Int                     @default(0)
+  maxAttempts        Int                     @default(5)
+  expiresAt          DateTime
+  verifiedAt         DateTime?
+  consumedAt         DateTime?
+  createdAt          DateTime                @default(now())
+
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  envelope       SigningEnvelope    @relation(fields: [envelopeId], references: [id], onDelete: Restrict)
+  participant    SigningParticipant @relation(fields: [participantId], references: [id], onDelete: Restrict)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  signatureEvent SignatureEvent?    @relation("ActorSignatureIdentityChallenge")
+
+  @@index([organizationId, participantId, status, createdAt])
+  @@index([envelopeId, participantId])
+  @@index([userId, status, expiresAt])
+}
+
+model DocumentGovernanceReturn {
+  id              String                         @id @default(cuid())
+  workflowId      String                         @unique
+  sourceVersionId String
+  recipientUserId String
+  recipientEmail  String
+  linkTokenHash   String                         @unique
+  linkExpiresAt   DateTime
+  status          DocumentGovernanceReturnStatus @default(QUEUED)
+  sentAt          DateTime?
+  downloadedAt    DateTime?
+  createdAt       DateTime                       @default(now())
+  updatedAt       DateTime                       @updatedAt
+
+  workflow      DocumentGovernanceWorkflow          @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  sourceVersion DocumentGovernanceVersion           @relation(fields: [sourceVersionId], references: [id], onDelete: Restrict)
+  recipient     User                                @relation("DocumentGovernanceReturnRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+  challenges    DocumentGovernanceReturnChallenge[]
+  events        DocumentGovernanceReturnEvent[]
+
+  @@index([status, linkExpiresAt])
+  @@index([recipientUserId, createdAt])
+}
+
+model DocumentGovernanceReturnChallenge {
+  id              String                                  @id @default(cuid())
+  returnId        String
+  recipientEmail  String
+  codeDigest      String
+  status          DocumentGovernanceReturnChallengeStatus @default(PENDING)
+  attemptCount    Int                                     @default(0)
+  maxAttempts     Int                                     @default(5)
+  expiresAt       DateTime
+  verifiedAt      DateTime?
+  accessTokenHash String?                                 @unique
+  accessExpiresAt DateTime?
+  downloadedAt    DateTime?
+  createdAt       DateTime                                @default(now())
+  updatedAt       DateTime                                @updatedAt
+
+  documentReturn DocumentGovernanceReturn @relation(fields: [returnId], references: [id], onDelete: Restrict)
+
+  @@index([returnId, createdAt])
+  @@index([recipientEmail, createdAt])
+  @@index([status, expiresAt])
+  @@index([accessExpiresAt, downloadedAt])
+}
+
+model DocumentGovernanceReturnEvent {
+  id        String   @id @default(cuid())
+  returnId  String
+  eventType String
+  metadata  Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  documentReturn DocumentGovernanceReturn @relation(fields: [returnId], references: [id], onDelete: Restrict)
+
+  @@index([returnId, createdAt])
+  @@index([eventType, createdAt])
 }

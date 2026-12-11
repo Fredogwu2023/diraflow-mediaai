@@ -1,4 +1,4 @@
-import { prisma } from "../lib/prisma.js";
+﻿import { prisma } from "../lib/prisma.js";
 
 export async function createAuditLog({
   organizationId,
@@ -10,8 +10,9 @@ export async function createAuditLog({
   metadata = null,
   ipAddress = null,
   userAgent = null,
+  prismaClient = prisma,
 }) {
-  return prisma.auditLog.create({
+  return prismaClient.auditLog.create({
     data: {
       organizationId,
       workspaceId,

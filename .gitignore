@@ -120,3 +120,42 @@ server/backups/
 
 # Local safety backups and database dumps
 /backups/
+
+# Local Python virtual environments
+.venv-tts/
+.venv-murivo/
+
+# Prisma migration backup files
+server/prisma/migrations/**/*.bak
+
+# Local Murivo test outputs
+.murivo-english-test/
+.murivo-english-test.json
+.murivo-smoke-test/
+.murivo-smoke-test.json
+
+# Downloaded model weights and caches (keep inference source tracked)
+models/**/*.pt
+models/**/.cache/
+**/__pycache__/
+*.pyc
+*.pyo
+
+# Additional local recovery-file naming patterns
+*.bak-*
+*.bak[0-9]*
+*.pre-*
+# Local recovery snapshot, not application source
+src/App.jsx.approval-queue-fix-20261211-112112
+
+# Standalone SQL review snapshots (real migrations remain tracked)
+server/*review*.sql
+server/prisma/*review*.sql
+# Local patch helpers and scratch notes
+/apply-script-length-validation.ps1
+/clean-script-upload-ui.ps1
+/connect-render-button.ps1
+/insert-render-handler.ps1
+/insert-render-status.ps1
+/split-script-upload.ps1
+/render-handler.txt

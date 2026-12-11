@@ -1,0 +1,1 @@
+ALTER TYPE "OrganizationEmailProvider" ADD VALUE IF NOT EXISTS 'ZOHO';

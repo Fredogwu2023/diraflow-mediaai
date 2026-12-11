@@ -1,6 +1,32 @@
 import { prisma } from "../lib/prisma.js";
 import { createAuditLog } from "./audit.service.js";
 
+const mediaAttachmentsInclude = {
+  orderBy: [{ role: "asc" }, { sortOrder: "asc" }],
+  include: {
+    mediaAsset: {
+      select: {
+        id: true,
+        originalFilename: true,
+        mimeType: true,
+        status: true,
+        isAdvertisement: true,
+      },
+    },
+  },
+};
+
+function serializeContent(content) {
+  if (!content) return content;
+  return {
+    ...content,
+    mediaAttachments: (content.mediaAttachments || []).map((attachment) => ({
+      ...attachment,
+      assetSizeBytes: attachment.assetSizeBytes?.toString() ?? null,
+    })),
+  };
+}
+
 async function writeContentAudit({
   organizationId,
   workspaceId,
@@ -8,6 +34,7 @@ async function writeContentAudit({
   action,
   contentId,
   metadata = null,
+  prismaClient = prisma,
 }) {
   try {
     await createAuditLog({
@@ -18,6 +45,7 @@ async function writeContentAudit({
       resource: "Content",
       resourceId: contentId,
       metadata,
+      prismaClient,
     });
   } catch (error) {
     // Audit logging should not prevent the underlying business
@@ -53,6 +81,15 @@ export async function createContent({
       status: "DRAFT",
     },
     include: {
+      mediaAssets: {
+        select: {
+          id: true,
+          originalFilename: true,
+          mimeType: true,
+          status: true,
+        },
+      },
+      mediaAttachments: mediaAttachmentsInclude,
       createdBy: {
         select: {
           id: true,
@@ -90,7 +127,7 @@ export async function listContent(
   organizationId,
   workspaceId
 ) {
-  return prisma.content.findMany({
+  const contents = await prisma.content.findMany({
     where: {
       organizationId,
       workspaceId,
@@ -99,6 +136,15 @@ export async function listContent(
       createdAt: "desc",
     },
     include: {
+      mediaAssets: {
+        select: {
+          id: true,
+          originalFilename: true,
+          mimeType: true,
+          status: true,
+        },
+      },
+      mediaAttachments: mediaAttachmentsInclude,
       createdBy: {
         select: {
           id: true,
@@ -125,6 +171,7 @@ export async function listContent(
       },
     },
   });
+  return contents.map(serializeContent);
 }
 
 /*
@@ -136,15 +183,25 @@ export async function listContent(
 export async function getContentById(
   organizationId,
   workspaceId,
-  contentId
+  contentId,
+  prismaClient = prisma
 ) {
-  return prisma.content.findFirst({
+  const content = await prismaClient.content.findFirst({
     where: {
       id: contentId,
       organizationId,
       workspaceId,
     },
     include: {
+      mediaAssets: {
+        select: {
+          id: true,
+          originalFilename: true,
+          mimeType: true,
+          status: true,
+        },
+      },
+      mediaAttachments: mediaAttachmentsInclude,
       createdBy: {
         select: {
           id: true,
@@ -171,6 +228,7 @@ export async function getContentById(
       },
     },
   });
+  return serializeContent(content);
 }
 
 /*
@@ -412,32 +470,146 @@ export async function publishContent(
   organizationId,
   workspaceId,
   contentId,
-  publishedById
+  publishedById,
+  prismaClient = prisma
 ) {
-  const result = await prisma.content.updateMany({
-    where: {
-      id: contentId,
+  const content = await prismaClient.$transaction(async (tx) => {
+    const handoff = await tx.auditLog.findFirst({
+      where: {
+        organizationId,
+        workspaceId,
+        resource: "Content",
+        resourceId: contentId,
+        action: "CONTENT_PRODUCTION_SUBMITTED",
+      },
+      orderBy: { createdAt: "desc" },
+      select: { metadata: true },
+    });
+
+    if (handoff) {
+      const { projectId, jobId } = handoff.metadata || {};
+
+      const rejectProduction = (message) => {
+        const error = new Error(message);
+        error.statusCode = 409;
+        throw error;
+      };
+
+      if (
+        typeof projectId !== "string" ||
+        typeof jobId !== "string"
+      ) {
+        rejectProduction(
+          "Production output is not ready. The recorded handoff could not be resolved."
+        );
+      }
+
+      const project = await tx.videoProject.findFirst({
+        where: {
+          id: projectId,
+          organizationId,
+          workspaceId,
+        },
+        select: { id: true },
+      });
+
+      if (!project) {
+        rejectProduction(
+          "Production output is not ready. The production project could not be found."
+        );
+      }
+
+      const job = await tx.videoRenderJob.findFirst({
+        where: {
+          id: jobId,
+          projectId: project.id,
+        },
+        select: {
+          id: true,
+          status: true,
+          totalSegments: true,
+          completedSegments: true,
+          outputStorageKey: true,
+          outputSizeBytes: true,
+          outputSha256: true,
+          outputMediaAssetId: true,
+        },
+      });
+
+      if (
+        !job ||
+        job.status !== "COMPLETED" ||
+        !Number.isInteger(job.totalSegments) ||
+        job.totalSegments <= 0 ||
+        job.completedSegments !== job.totalSegments ||
+        typeof job.outputStorageKey !== "string" ||
+        !job.outputStorageKey ||
+        typeof job.outputSizeBytes !== "bigint" ||
+        job.outputSizeBytes <= 0n ||
+        typeof job.outputSha256 !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(job.outputSha256) ||
+        typeof job.outputMediaAssetId !== "string"
+      ) {
+        rejectProduction(
+          "Production rendering must finish successfully before this content can be published."
+        );
+      }
+
+      const asset = await tx.mediaAsset.findFirst({
+        where: {
+          id: job.outputMediaAssetId,
+          organizationId,
+          workspaceId,
+        },
+        select: {
+          id: true,
+          organizationId: true,
+          workspaceId: true,
+          status: true,
+          mimeType: true,
+          storageKey: true,
+          sizeBytes: true,
+        },
+      });
+
+      if (
+        !asset ||
+        asset.status !== "AVAILABLE" ||
+        typeof asset.mimeType !== "string" ||
+        !asset.mimeType.toLowerCase().startsWith("video/") ||
+        asset.storageKey !== job.outputStorageKey ||
+        asset.sizeBytes !== job.outputSizeBytes
+      ) {
+        rejectProduction(
+          "The completed production video is missing or failed its integrity checks."
+        );
+      }
+    }
+
+    const result = await tx.content.updateMany({
+      where: {
+        id: contentId,
+        organizationId,
+        workspaceId,
+        status: "APPROVED",
+      },
+      data: {
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+    });
+
+    if (result.count === 0) {
+      throw new Error("Only approved content can be published");
+    }
+
+    return getContentById(
       organizationId,
       workspaceId,
-      status: "APPROVED",
-    },
-    data: {
-      status: "PUBLISHED",
-      publishedAt: new Date(),
-    },
-  });
-
-  if (result.count === 0) {
-    throw new Error(
-      "Only approved content can be published"
+      contentId,
+      tx
     );
-  }
-
-  const content = await getContentById(
-    organizationId,
-    workspaceId,
-    contentId
-  );
+  });
 
   await writeContentAudit({
     organizationId,
@@ -450,6 +622,7 @@ export async function publishContent(
       toStatus: "PUBLISHED",
       publishedAt: content.publishedAt,
     },
+    prismaClient,
   });
 
   return content;

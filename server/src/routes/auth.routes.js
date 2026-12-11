@@ -1,4 +1,4 @@
-import express from "express";
+﻿import express from "express";
 
 import {
   hashPassword,
@@ -7,6 +7,7 @@ import {
 } from "../services/auth.service.js";
 
 import { authenticateToken } from "../middleware/auth.middleware.js";
+import { isActivePlatformAdministrator } from "../services/platform-admin-authority.service.js";
 
 const router = express.Router();
 async function getUserPermissions(prisma, userId) {
@@ -174,6 +175,7 @@ router.post("/register", async (req, res) => {
           slug: organizationSlug,
           description:
             "Default organization created during account registration.",
+          businessOwnerUserId: user.id,
         },
       });
 
@@ -216,10 +218,11 @@ router.post("/register", async (req, res) => {
 
       await tx.userRole.create({
         data: {
-          userId: user.id,
-          roleId: organizationAdminRole.id,
-          workspaceId: null,
-        },
+  userId: user.id,
+  roleId: organizationAdminRole.id,
+  organizationId: organization.id,
+  workspaceId: null,
+  },
       });
 
       return {
@@ -282,6 +285,53 @@ router.post("/login", async (req, res) => {
       where: {
         email: normalizedEmail,
       },
+      include: {
+        userRoles: {
+          select: {
+            organizationId: true,
+            workspaceId: true,
+            isOrganizationAdmin: true,
+            role: {
+              select: {
+                name: true,
+                permissions: {
+                  select: {
+                    permission: {
+                      select: { name: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        organizationMemberships: {
+          where: { organization: { isActive: true } },
+          select: {
+            organization: {
+              select: { id: true, name: true, isActive: true },
+            },
+          },
+        },
+        workspaceMemberships: {
+          where: {
+            workspace: {
+              isActive: true,
+              organization: { isActive: true },
+            },
+          },
+          select: {
+            workspace: {
+              select: {
+                id: true,
+                name: true,
+                organizationId: true,
+                isActive: true,
+              },
+            },
+          },
+        },
+      },
     });
 
     if (!user) {
@@ -324,6 +374,7 @@ router.post("/login", async (req, res) => {
       prisma,
       user.id
     );
+    const isPlatformAdmin = await isActivePlatformAdministrator(prisma, user.id);
 
     return res.json({
       success: true,
@@ -336,6 +387,24 @@ router.post("/login", async (req, res) => {
         lastName: user.lastName,
         isActive: user.isActive,
         permissions,
+        isPlatformAdmin,
+        roleAssignments: user.userRoles.map(
+          ({ organizationId, workspaceId, isOrganizationAdmin, role }) => ({
+            organizationId,
+            workspaceId,
+            isOrganizationAdmin,
+            roleName: role.name,
+            permissions: role.permissions.map(
+              ({ permission }) => permission.name
+            ),
+          })
+        ),
+        organizations: user.organizationMemberships.map(
+          (membership) => membership.organization
+        ),
+        workspaces: user.workspaceMemberships.map(
+          (membership) => membership.workspace
+        ),
       },
     });
   } catch (error) {
@@ -365,6 +434,56 @@ router.get("/me", authenticateToken, async (req, res) => {
         isActive: true,
         lastLoginAt: true,
         createdAt: true,
+        userRoles: {
+          select: {
+            organizationId: true,
+            workspaceId: true,
+            isOrganizationAdmin: true,
+            role: {
+              select: {
+                name: true,
+                permissions: {
+                  select: {
+                    permission: {
+                      select: { name: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        organizationMemberships: {
+          where: { organization: { isActive: true } },
+          select: {
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                isActive: true,
+                businessOwnerUserId: true,
+              },
+            },
+          },
+        },
+        workspaceMemberships: {
+          where: {
+            workspace: {
+              isActive: true,
+              organization: { isActive: true },
+            },
+          },
+          select: {
+            workspace: {
+              select: {
+                id: true,
+                name: true,
+                organizationId: true,
+                isActive: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -386,12 +505,31 @@ router.get("/me", authenticateToken, async (req, res) => {
       prisma,
       user.id
     );
+    const isPlatformAdmin = await isActivePlatformAdministrator(prisma, user.id);
 
     return res.json({
       success: true,
       user: {
         ...user,
         permissions,
+        isPlatformAdmin,
+        roleAssignments: user.userRoles.map(
+          ({ organizationId, workspaceId, isOrganizationAdmin, role }) => ({
+            organizationId,
+            workspaceId,
+            isOrganizationAdmin,
+            roleName: role.name,
+            permissions: role.permissions.map(
+              ({ permission }) => permission.name
+            ),
+          })
+        ),
+        organizations: user.organizationMemberships.map(
+          (membership) => membership.organization
+        ),
+        workspaces: user.workspaceMemberships.map(
+          (membership) => membership.workspace
+        ),
       },
     });
   } catch (error) {
@@ -405,3 +543,4 @@ router.get("/me", authenticateToken, async (req, res) => {
 });
 
 export default router;
+
